@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Плеер</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#111; color:#eee; padding:24px; }
+  #now { font-size:20px; margin-bottom:12px; }
+  audio { width:100%; }
+  #hint { color:#fa0; margin-bottom:12px; }
+</style>
+</head>
+<body>
+  <h1>Плеер</h1>
+  <div id="hint">⚠️ Кликни один раз в любом месте страницы — иначе браузер заблокирует автоплей</div>
+  <div id="now">Жду трек…</div>
+  <audio id="a" controls></audio>
+
+<script>
+const a = document.getElementById('a');
+const now = document.getElementById('now');
+const hint = document.getElementById('hint');
+document.addEventListener('click', () => hint.style.display = 'none', { once: true });
+
+const ws = new WebSocket(`ws://${location.host}/ws?role=player`);
+
+function reportState() {
+  if (ws.readyState !== 1) return;
+  const u = a.currentSrc ? new URL(a.currentSrc) : null;
+  ws.send(JSON.stringify({
+    type: 'state',
+    playing: !a.paused && !a.ended,
+    name: now.textContent.replace(/^▶\s*/, '') || null,
+    url: u ? u.pathname + u.search : null,
+    t: a.currentTime || 0,
+    duration: isFinite(a.duration) ? a.duration : 0,
+  }));
+}
+
+ws.onmessage = async (e) => {
+  const m = JSON.parse(e.data);
+  if (m.type === 'play') {
+    now.textContent = '▶ ' + m.name;
+    a.src = m.url;
+    try { await a.play(); } catch (err) { console.warn('autoplay:', err); }
+    reportState();
+  } else if (m.type === 'pause') {
+    a.pause(); reportState();
+  } else if (m.type === 'resume') {
+    a.play(); reportState();
+  } else if (m.type === 'seek') {
+    a.currentTime = Math.max(0, Math.min(m.t, a.duration || 0));
+    reportState();
+  } else if (m.type === 'seek_relative') {
+    a.currentTime = Math.max(0, a.currentTime + m.dt);
+    reportState();
+  } else if (m.type === 'volume') {
+    a.volume = m.v;
+  }
+};
+
+a.addEventListener('play', reportState);
+a.addEventListener('pause', reportState);
+a.addEventListener('seeked', reportState);
+a.addEventListener('loadedmetadata', reportState);
+a.addEventListener('ended', reportState);
+setInterval(() => { if (!a.paused) reportState(); }, 1000);
+</script>
+</body>
+</html>
