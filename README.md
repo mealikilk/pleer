@@ -1,1 +1,1 @@
-# pleer
+# pleer для linux с venv
